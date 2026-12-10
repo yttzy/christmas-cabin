@@ -193,7 +193,7 @@ for (let i = 0; i < 2; i++) {
 async function initAssets() {
   loaderBar.style.width = '25%';
   try {
-    const resp = await fetch('./assets/layers/scene_coords.json?v=10');
+    const resp = await fetch('./assets/layers/scene_coords.json?v=11');
     if (resp.ok) {
       sceneCoords = await resp.json();
     }
@@ -275,29 +275,37 @@ async function initAssets() {
   }, 2000);
 }
 
-// ---- Stage 16:9 Responsive Sizing (Desktop Parallax + Portrait Mobile Pan) ----
+// ---- Stage 21:9 Native Ultrawide Full-Bleed Sizing (Zero Black Bars, Zero Vertical Crop!) ----
 function layoutStage() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const targetRatio = 16 / 9;
+  const targetRatio = 21 / 9; // 3360 x 1440 native cinema canvas
   const viewRatio = vw / vh;
 
-  // Minimal overscan (1.02) on landscape + vertical-priority framing so tree star topper
-  // and bottom rug/gifts are NEVER clipped on desktop or laptop browser windows!
   let w, h;
-  if (viewRatio >= targetRatio) {
-    // Fit height cleanly with 2% parallax margin; allow at most 3% vertical overscan on ultra-wide
-    const coverH = (vw * 1.02) / targetRatio;
-    h = Math.min(coverH, vh * 1.03);
+  if (viewRatio <= targetRatio) {
+    // 16:9, 16:10, 19:9 (with address bar), 21:9, and portrait mobile:
+    // Lock height to viewport (+1.5% subtle parallax margin) so top star & bottom rug NEVER crop!
+    h = vh * 1.015;
     w = h * targetRatio;
+    if (viewRatio >= 1.25) {
+      // Desktop / landscape tablet: centered cleanly; extra left/right emerald walls crop naturally
+      state.maxPanX = 0;
+      state.targetPanX = 0;
+      mobilePanHint.classList.add('hidden');
+    } else {
+      // Portrait mobile: pan smoothly across the core 16:9 cabin without drifting into empty side walls
+      const coreCabinW = h * (16 / 9);
+      state.maxPanX = Math.max(0, (coreCabinW - vw) * 0.5);
+      state.targetPanX = Math.max(-state.maxPanX, Math.min(state.maxPanX, state.targetPanX));
+    }
+  } else {
+    // Extreme ultrawide (> 21:9): fill full width centered
+    w = vw * 1.015;
+    h = w / targetRatio;
     state.maxPanX = 0;
     state.targetPanX = 0;
     mobilePanHint.classList.add('hidden');
-  } else {
-    h = vh * 1.02;
-    w = h * targetRatio;
-    state.maxPanX = Math.max(0, (w - vw) * 0.5);
-    state.targetPanX = Math.max(-state.maxPanX, Math.min(state.maxPanX, state.targetPanX));
   }
 
   state.stageW = w;
@@ -321,6 +329,14 @@ window.addEventListener('resize', layoutStage);
 function buildHotspots() {
   hotspotsLayer.innerHTML = '';
   const hs = sceneCoords.hotspots;
+
+  // Align #aurora-shimmer directly over the projected window box (works on both 16:9 and 21:9!)
+  if (hs.window && auroraShimmer) {
+    auroraShimmer.style.left = `${(hs.window.x - 0.01) * 100}%`;
+    auroraShimmer.style.top = `${(hs.window.y - 0.02) * 100}%`;
+    auroraShimmer.style.width = `${(hs.window.w + 0.02) * 100}%`;
+    auroraShimmer.style.height = `${(hs.window.h + 0.04) * 100}%`;
+  }
 
   const defs = [
     // Background larger zones first, smaller foreground props on top (higher z-index)
@@ -438,14 +454,17 @@ const sleighState = {
 };
 
 function initParticles() {
+  const win = sceneCoords.hotspots.window || { x: 0.61, y: 0.21, w: 0.125, h: 0.45 };
+  const flm = sceneCoords.hotspots.flame || { x: 0.50, y: 0.62, w: 0.056, h: 0.12 };
+
   snowParticles.length = 0;
   for (let i = 0; i < 165; i++) {
     snowParticles.push({
-      x: 0.65 + Math.random() * 0.24,
-      y: 0.10 + Math.random() * 0.58,
+      x: (win.x - 0.015) + Math.random() * (win.w + 0.03),
+      y: (win.y - 0.02) + Math.random() * (win.h + 0.04),
       r: 0.9 + Math.random() * 2.4,
       vy: 0.022 + Math.random() * 0.042,
-      vx: -0.008 + Math.random() * 0.016,
+      vx: -0.006 + Math.random() * 0.012,
       phase: Math.random() * Math.PI * 2,
       alpha: 0.35 + Math.random() * 0.6,
     });
@@ -454,7 +473,7 @@ function initParticles() {
   magicParticles.length = 0;
   for (let i = 0; i < 95; i++) {
     magicParticles.push({
-      x: 0.06 + Math.random() * 0.88,
+      x: 0.12 + Math.random() * 0.76,
       y: 0.08 + Math.random() * 0.84,
       r: 1.0 + Math.random() * 2.6,
       vy: -(0.008 + Math.random() * 0.018),
@@ -466,10 +485,10 @@ function initParticles() {
   fireEmbers.length = 0;
   for (let i = 0; i < 28; i++) {
     fireEmbers.push({
-      x: 0.51 + Math.random() * 0.065,
-      y: 0.72 + Math.random() * 0.06,
+      x: flm.x + Math.random() * flm.w,
+      y: flm.y + flm.h * (0.45 + Math.random() * 0.45),
       vy: -(0.03 + Math.random() * 0.055),
-      vx: (Math.random() - 0.5) * 0.012,
+      vx: (Math.random() - 0.5) * 0.010,
       life: Math.random(),
       r: 1.1 + Math.random() * 2.0,
     });
@@ -1476,14 +1495,15 @@ function renderLoop(now) {
   // ---- 2. OUTSIDE CANVAS (Behind Window Frame & Wreath!) ----
   ctxOut.clearRect(0, 0, W, H);
 
-  // 2a. Falling Snow Outside Window
+  // 2a. Falling Snow Outside Window (anchored dynamically to projected window bounds)
+  const winBox = sceneCoords.hotspots.window || { x: 0.61, y: 0.21, w: 0.125, h: 0.45 };
   if (state.auroraEnabled) {
     for (const s of snowParticles) {
       s.y += s.vy * dt;
-      s.x += (s.vx + Math.sin(t * 1.1 + s.phase) * 0.008) * dt;
-      if (s.y > 0.68) {
-        s.y = 0.11;
-        s.x = 0.65 + Math.random() * 0.24;
+      s.x += (s.vx + Math.sin(t * 1.1 + s.phase) * 0.006) * dt;
+      if (s.y > winBox.y + winBox.h + 0.03) {
+        s.y = winBox.y - 0.02;
+        s.x = (winBox.x - 0.015) + Math.random() * (winBox.w + 0.03);
       }
       const sx = s.x * W;
       const sy = s.y * H;
@@ -1513,11 +1533,11 @@ function renderLoop(now) {
       sleighState.active = false;
       btnSleigh.classList.remove('active');
     } else {
-      // Gentle upward gliding arc across the distant aurora sky
-      const sx = (0.62 + p * 0.27) * W;
-      const sy = (0.39 - p * 0.145 + Math.sin(p * Math.PI) * -0.022) * H;
+      // Gentle upward gliding arc across the distant aurora sky (anchored dynamically to window box!)
+      const sx = (winBox.x - 0.028 + p * (winBox.w + 0.056)) * W;
+      const sy = (winBox.y + winBox.h * 0.56 - p * winBox.h * 0.34 + Math.sin(p * Math.PI) * -0.022) * H;
       const sprite = sleighFrames[sleighState.frameIdx];
-      const spriteW = W * 0.098;
+      const spriteW = winBox.w * W * 0.60;
       const spriteH = spriteW * (576 / 1024);
 
       // Record graceful ribbon arc point behind sleigh runners
@@ -1617,12 +1637,16 @@ function renderLoop(now) {
       const step = Math.max(1, Math.floor(sparkles.length / 44));
       ctxIn.save();
       ctxIn.globalCompositeOperation = 'lighter';
+      const treeBox = sceneCoords.hotspots.tree || { x: 0.27, y: 0.08, w: 0.206, h: 0.82 };
+      const treeCx = treeBox.x + treeBox.w * 0.5;
+      const treeCy = treeBox.y + treeBox.h * 0.5;
+      const snowmanGuardX = treeBox.x + treeBox.w * 0.20;
       for (let i = 0, idx = 0; i < sparkles.length; i += step, idx++) {
         const [rawX, rawY] = sparkles[i];
-        // Pull starbursts 4.5% inward toward widened tree crown center & keep clear of bottom-left snowman/blanket
-        const bx = 0.336 + (rawX - 0.336) * 0.955;
-        const by = 0.50 + (rawY - 0.50) * 0.955;
-        if (bx < 0.255 && by > 0.69) continue;
+        // Pull starbursts 4.5% inward toward tree crown center & keep clear of bottom-left snowman/blanket
+        const bx = treeCx + (rawX - treeCx) * 0.955;
+        const by = treeCy + (rawY - treeCy) * 0.955;
+        if (bx < snowmanGuardX && by > 0.69) continue;
 
         const diag = by * 0.84 + (bx - 0.27) * 0.55;
         const distToWave = Math.abs(diag - wavePos);
@@ -1665,11 +1689,15 @@ function renderLoop(now) {
       const step = Math.max(1, Math.floor(sparkles.length / 40)); // ~40 well-spaced crown positions
       ctxIn.save();
       ctxIn.globalCompositeOperation = 'lighter';
+      const treeBox = sceneCoords.hotspots.tree || { x: 0.27, y: 0.08, w: 0.206, h: 0.82 };
+      const treeCx = treeBox.x + treeBox.w * 0.5;
+      const treeCy = treeBox.y + treeBox.h * 0.5;
+      const snowmanGuardX = treeBox.x + treeBox.w * 0.20;
       for (let i = 0, idx = 0; i < sparkles.length; i += step, idx++) {
         const [rawX, rawY] = sparkles[i];
-        const bx = 0.336 + (rawX - 0.336) * 0.955;
-        const by = 0.50 + (rawY - 0.50) * 0.955;
-        if (bx < 0.255 && by > 0.69) continue;
+        const bx = treeCx + (rawX - treeCx) * 0.955;
+        const by = treeCy + (rawY - treeCy) * 0.955;
+        if (bx < snowmanGuardX && by > 0.69) continue;
         if (by < sweepTopY) continue;
         const nearEdge = state.treeAnimating && Math.abs(by - sweepTopY) < 0.14 ? 1.45 : 1.0;
 
