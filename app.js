@@ -193,7 +193,7 @@ for (let i = 0; i < 2; i++) {
 async function initAssets() {
   loaderBar.style.width = '25%';
   try {
-    const resp = await fetch('./assets/layers/scene_coords.json');
+    const resp = await fetch('./assets/layers/scene_coords.json?v=10');
     if (resp.ok) {
       sceneCoords = await resp.json();
     }
@@ -282,11 +282,14 @@ function layoutStage() {
   const targetRatio = 16 / 9;
   const viewRatio = vw / vh;
 
-  // Add slight overscan (1.035) on landscape for seamless mouse parallax without edges showing
+  // Minimal overscan (1.02) on landscape + vertical-priority framing so tree star topper
+  // and bottom rug/gifts are NEVER clipped on desktop or laptop browser windows!
   let w, h;
   if (viewRatio >= targetRatio) {
-    w = vw * 1.035;
-    h = w / targetRatio;
+    // Fit height cleanly with 2% parallax margin; allow at most 3% vertical overscan on ultra-wide
+    const coverH = (vw * 1.02) / targetRatio;
+    h = Math.min(coverH, vh * 1.03);
+    w = h * targetRatio;
     state.maxPanX = 0;
     state.targetPanX = 0;
     mobilePanHint.classList.add('hidden');
@@ -321,16 +324,16 @@ function buildHotspots() {
 
   const defs = [
     // Background larger zones first, smaller foreground props on top (higher z-index)
-    { id: 'hs-tree', box: { x: 0.14, y: 0.04, w: 0.30, h: 0.77 }, label: '🎄 点击切换圣诞树灯', z: 2, onClick: toggleTreeLights },
+    { id: 'hs-tree', box: hs.tree || { x: 0.16, y: 0.08, w: 0.28, h: 0.72 }, label: '🎄 点击切换圣诞树灯', z: 2, onClick: toggleTreeLights },
     { id: 'hs-window', box: hs.window, label: '🦌 点击召唤圣诞老人驯鹿雪橇', z: 3, onClick: triggerSantaSleigh },
     { id: 'hs-fireplace', box: hs.fireplace, label: '🔥 点击切换壁炉炉火', z: 3, onClick: toggleFireplaceClick },
     // Stockings easter egg (inspired by reference video 00:14!)
-    { id: 'hs-stockings', box: { x: 0.44, y: 0.47, w: 0.21, h: 0.10 }, label: '🧦 点击圣诞袜释放节日彩带！', z: 4, onClick: triggerStockingBurst },
+    { id: 'hs-stockings', box: hs.stockings || { x: 0.44, y: 0.47, w: 0.21, h: 0.10 }, label: '🧦 点击圣诞袜释放节日彩带！', z: 4, onClick: triggerStockingBurst },
     { id: 'hs-cat', box: hs.cat, label: '🐱 轻点抚摸熟睡橘猫', z: 5, onClick: triggerCatPet },
     { id: 'hs-carousel', box: hs.carousel, label: '🎠 点击丝滑拉近欣赏复古旋转木马', z: 5, onClick: () => openCinemaCloseup('carousel') },
-    { id: 'hs-nutcracker', box: { x: 0.798, y: 0.652, w: 0.052, h: 0.132 }, label: '💂 点击拉近欣赏胡桃夹子敬礼互动', z: 6, onClick: () => openCinemaCloseup('nutcracker') },
-    { id: 'hs-musicbox', box: { x: 0.752, y: 0.718, w: 0.048, h: 0.056 }, label: '🎵 点击拉近开盖欣赏发光八音盒', z: 6, onClick: () => openCinemaCloseup('musicbox') },
-    { id: 'hs-album', box: { x: 0.71, y: 0.75, w: 0.125, h: 0.075 }, label: '📖 点击第一人称翻开复古拍立得相册', z: 7, onClick: openFirstPersonAlbum },
+    { id: 'hs-nutcracker', box: hs.nutcracker || { x: 0.75, y: 0.62, w: 0.05, h: 0.13 }, label: '💂 点击拉近欣赏胡桃夹子敬礼互动', z: 6, onClick: () => openCinemaCloseup('nutcracker') },
+    { id: 'hs-musicbox', box: hs.musicbox || { x: 0.71, y: 0.69, w: 0.045, h: 0.055 }, label: '🎵 点击拉近开盖欣赏发光八音盒', z: 6, onClick: () => openCinemaCloseup('musicbox') },
+    { id: 'hs-album', box: hs.album || { x: 0.68, y: 0.72, w: 0.11, h: 0.07 }, label: '📖 点击第一人称翻开复古拍立得相册', z: 7, onClick: openFirstPersonAlbum },
   ];
 
   // 5 Tree Gift Boxes
@@ -1453,8 +1456,8 @@ function renderLoop(now) {
 
   // 1. Smooth Camera Pan / Parallax / First-Person Zoom Transform
   state.panX += (state.targetPanX - state.panX) * Math.min(1, dt * 8);
-  const px = state.zoomActive ? 0 : -state.parallaxX * 14;
-  const py = state.zoomActive ? 0 : -state.parallaxY * 8;
+  const px = state.zoomActive ? 0 : -state.parallaxX * 7;
+  const py = state.zoomActive ? 0 : -state.parallaxY * 4;
   const curScale = state.zoomActive ? 2.15 : 1.0;
 
   if (state.zoomActive) {
@@ -1616,10 +1619,10 @@ function renderLoop(now) {
       ctxIn.globalCompositeOperation = 'lighter';
       for (let i = 0, idx = 0; i < sparkles.length; i += step, idx++) {
         const [rawX, rawY] = sparkles[i];
-        // Pull starbursts 4% inward toward tree crown center & keep clear of bottom-left snowman/blanket
-        const bx = 0.295 + (rawX - 0.295) * 0.955;
-        const by = 0.48 + (rawY - 0.48) * 0.955;
-        if (bx < 0.215 && by > 0.69) continue;
+        // Pull starbursts 4.5% inward toward widened tree crown center & keep clear of bottom-left snowman/blanket
+        const bx = 0.336 + (rawX - 0.336) * 0.955;
+        const by = 0.50 + (rawY - 0.50) * 0.955;
+        if (bx < 0.255 && by > 0.69) continue;
 
         const diag = by * 0.84 + (bx - 0.27) * 0.55;
         const distToWave = Math.abs(diag - wavePos);
@@ -1664,9 +1667,9 @@ function renderLoop(now) {
       ctxIn.globalCompositeOperation = 'lighter';
       for (let i = 0, idx = 0; i < sparkles.length; i += step, idx++) {
         const [rawX, rawY] = sparkles[i];
-        const bx = 0.295 + (rawX - 0.295) * 0.955;
-        const by = 0.48 + (rawY - 0.48) * 0.955;
-        if (bx < 0.215 && by > 0.69) continue;
+        const bx = 0.336 + (rawX - 0.336) * 0.955;
+        const by = 0.50 + (rawY - 0.50) * 0.955;
+        if (bx < 0.255 && by > 0.69) continue;
         if (by < sweepTopY) continue;
         const nearEdge = state.treeAnimating && Math.abs(by - sweepTopY) < 0.14 ? 1.45 : 1.0;
 
@@ -1726,8 +1729,9 @@ function renderLoop(now) {
   // 3b. Fireplace Living Flame Overlay & Rising Embers (0%..100% Slider Controlled)
   if (state.fireLevel > 0.03) {
     const fl = state.fireLevel;
-    const fx = 0.543 * W;
-    const fy = 0.725 * H;
+    const fb = sceneCoords.hotspots.flame;
+    const fx = (fb ? (fb.x + fb.w * 0.5) : 0.537) * W;
+    const fy = (fb ? (fb.y + fb.h * 0.62) : 0.695) * H;
     const flicker = 0.92 + Math.sin(t * 11.2) * 0.06 + Math.cos(t * 17.8) * 0.04;
 
     // Soft warm breathing hearth glow over logs & cat floor

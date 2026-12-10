@@ -24,20 +24,20 @@
     <div id="stage-camera">
       <div id="stage-world">
         <!-- Layer 1: Window Sky Backdrop -->
-        <img id="layer-sky" class="stage-img" src="./assets/layers/window_sky.webp" alt="" draggable="false" />
+        <img id="layer-sky" class="stage-img" src="./assets/layers/window_sky.webp?v=10" alt="" draggable="false" />
         <div id="aurora-shimmer"></div>
 
         <!-- Layer 2: Outside Effects Canvas (Behind Window Frame & Wreath) -->
         <canvas id="canvas-outside" class="stage-canvas"></canvas>
 
         <!-- Layer 3: Base Room Plate (Tree-Off Default State 0) -->
-        <img id="layer-tree-off" class="stage-img" src="./assets/layers/cabin_tree_off.webp?v=9" alt="圣诞小屋" draggable="false" />
+        <img id="layer-tree-off" class="stage-img" src="./assets/layers/cabin_tree_off.webp?v=10" alt="圣诞小屋" draggable="false" />
 
         <!-- Layer 4: Lit Tree Overlay (Revealed bottom-up via smooth CSS mask-image) -->
-        <img id="layer-fg" class="stage-img tree-lit-layer" src="./assets/layers/cabin_foreground.webp?v=9" alt="" draggable="false" />
+        <img id="layer-fg" class="stage-img tree-lit-layer" src="./assets/layers/cabin_foreground.webp?v=10" alt="" draggable="false" />
 
         <!-- Layer 4b: Real Cycles Fire-Off Blend Layer -->
-        <img id="layer-fire-off" class="stage-img variant-layer" src="./assets/layers/cabin_fire_off.webp?v=9" alt="" draggable="false" />
+        <img id="layer-fire-off" class="stage-img variant-layer" src="./assets/layers/cabin_fire_off.webp?v=10" alt="" draggable="false" />
 
         <!-- Layer 5: Indoor High-DPI Effects Canvas (Starbursts, Flame, Magic Dust, Confetti) -->
         <canvas id="canvas-indoor" class="stage-canvas"></canvas>
@@ -240,6 +240,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=15"></script>
+  <script type="module" src="./app.js?v=16"></script>
 </body>
 </html>
