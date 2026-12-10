@@ -230,7 +230,7 @@ export class CabinAudio {
 
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.001, ctx.currentTime);
-      g.gain.linearRampToValueAtTime(0.39, ctx.currentTime + 0.45);
+      g.gain.linearRampToValueAtTime(0.33, ctx.currentTime + 0.45);
 
       src.connect(g);
       g.connect(this.masterGain);
@@ -295,45 +295,45 @@ export class CabinAudio {
     });
   }
 
-  // ---- Dedicated Interaction One-Shot Real Sounds (all lowered by 15%) ----
+  // ---- Dedicated Interaction One-Shot Real Sounds (lowered another 15%; fireplace & BGM unchanged) ----
   playTreeLightOn() {
-    this._playOneShot('treeOn', 0.44);
+    this._playOneShot('treeOn', 0.37);
   }
 
   playTreeSparkle() {
-    this._playOneShot('treeSparkle', 0.49);
+    this._playOneShot('treeSparkle', 0.42);
   }
 
   playGiftChime(open = true) {
-    this._playOneShot('giftOpen', open ? 0.53 : 0.31, open ? 1.0 : 0.92);
+    this._playOneShot('giftOpen', open ? 0.45 : 0.26, open ? 1.0 : 0.92);
   }
 
   playStockingConfetti() {
-    this._playOneShot('stocking', 0.51);
+    this._playOneShot('stocking', 0.43);
   }
 
   playSleighBells() {
-    this._playOneShot('sleigh', 0.48);
+    this._playOneShot('sleigh', 0.41);
   }
 
   playPageFlip() {
-    this._playOneShot('bookFlip', 0.49);
+    this._playOneShot('bookFlip', 0.42);
   }
 
   playNutcracker() {
-    this._playOneShot('nutcracker', 0.54);
+    this._playOneShot('nutcracker', 0.46);
   }
 
   playMusicBoxOpen() {
-    this._playOneShot('musicboxPopup', 0.53);
+    this._playOneShot('musicboxPopup', 0.45);
   }
 
   playCatPurr() {
-    this._playOneShot('catPurr', 0.56);
+    this._playOneShot('catPurr', 0.48);
   }
 
   playMagicBurst() {
-    this._playOneShot('treeSparkle', 0.44);
+    this._playOneShot('treeSparkle', 0.37);
   }
 
   // Soft muted UI click (reuses very soft gentle gift chime tail or tiny woody tap)
@@ -347,7 +347,7 @@ export class CabinAudio {
     osc.frequency.exponentialRampToValueAtTime(340, now + 0.035);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.001, now);
-    g.gain.exponentialRampToValueAtTime(0.027, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.023, now + 0.005);
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
     osc.connect(g);
     g.connect(this.masterGain);

@@ -4,7 +4,7 @@
 // Zero aliasing, zero blocky primitives, 60fps smooth on Desktop/Tablet/Mobile
 // ============================================================================
 
-import { CabinAudio } from './audio.js?v=10';
+import { CabinAudio } from './audio.js?v=11';
 import {
   loadAllPhotos,
   savePhotoRecord,
