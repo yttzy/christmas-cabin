@@ -14,7 +14,7 @@ const DEFAULT_PHOTOS = [
     id: 'preset_cabin_panorama',
     src: './assets/polaroids/cabin_panorama.jpg',
     date: '2026.12.24',
-    caption: '极光夜的暖金圣诞小屋，壁炉正旺',
+    caption: '极光夜的圣诞小屋，壁炉正旺',
     preset: true,
     createdAt: 1,
   },
@@ -92,6 +92,17 @@ export async function loadAllPhotos() {
       }
       await new Promise((res) => { wtx.oncomplete = res; });
       return [...DEFAULT_PHOTOS];
+    }
+    // Migrate old preset wording ("暖金圣诞小屋" -> "圣诞小屋") automatically for returning visitors
+    const migrated = items.filter((p) => p.caption && p.caption.includes('暖金'));
+    if (migrated.length) {
+      const wtx = db.transaction(STORE_NAME, 'readwrite');
+      const wstore = wtx.objectStore(STORE_NAME);
+      for (const p of migrated) {
+        p.caption = p.caption.replace(/暖金圣诞小屋|暖金小屋/g, '圣诞小屋');
+        wstore.put(p);
+      }
+      await new Promise((res) => { wtx.oncomplete = res; });
     }
     // Ensure any newly added preset Polaroids (e.g. extra cocoa) are gently seeded once
     const existingIds = new Set(items.map((x) => x.id));

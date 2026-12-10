@@ -11,7 +11,7 @@ import {
   deletePhotoRecord,
   processUploadedImage,
   formatTodayDate,
-} from './album.js';
+} from './album.js?v=2';
 
 const audio = new CabinAudio();
 const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
@@ -1062,7 +1062,7 @@ wakeHudBtn.addEventListener('click', () => setPureMode(false));
 
 // ---- Christmas Countdown Card ----
 const WISHES = [
-  '愿这间暖金小屋的炉火与极光，照亮你冬日里的每一个温柔夜晚。圣诞快乐！',
+  '愿这间圣诞小屋的炉火与极光，照亮你冬日里的每一个温柔夜晚。圣诞快乐！',
   '窗外大雪纷飞，屋里橘猫酣睡、松木飘香。愿你新的一年平安喜乐、万事顺意！',
   '当驯鹿雪橇划过翡翠色极光，愿你许下的每一个小小愿望都被温柔听见。',
   '热牛奶配刚出炉的曲奇，壁炉柴火噼啪作响——祝你拥有最松弛治愈的冬日时光。',
@@ -1200,7 +1200,7 @@ function rebuildFlipbook() {
           <h4>致冬日里的你</h4>
           <p>
             炉火噼啪作响，极光掠过拱窗。<br/>
-            这里收藏着暖金小屋的每一个瞬间，<br/>
+            这里收藏着圣诞小屋的每一个瞬间，<br/>
             也欢迎你贴入属于自己的珍贵照片。<br/><br/>
             — Merry Christmas ✦
           </p>
