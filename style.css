@@ -483,7 +483,7 @@ body {
 
 #wake-hud-btn {
   position: fixed;
-  right: 16px;
+  right: 210px;
   bottom: calc(16px + var(--safe-bottom));
   z-index: 46;
   width: 42px;
@@ -1110,7 +1110,7 @@ body {
 }
 .carousel-back-btn {
   position: fixed;
-  right: 22px;
+  right: 210px;
   bottom: calc(22px + var(--safe-bottom));
   z-index: 15;
   height: 38px;
@@ -1312,5 +1312,10 @@ body {
     border-radius: 16px;
     flex-wrap: wrap;
     justify-content: center;
+  }
+  #wake-hud-btn,
+  .carousel-back-btn {
+    left: 16px;
+    right: auto;
   }
 }
