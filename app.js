@@ -4,7 +4,7 @@
 // Zero aliasing, zero blocky primitives, 60fps smooth on Desktop/Tablet/Mobile
 // ============================================================================
 
-import { CabinAudio } from './audio.js?v=11';
+import { CabinAudio } from './audio.js?v=12';
 import {
   loadAllPhotos,
   savePhotoRecord,
@@ -15,7 +15,10 @@ import {
 
 const audio = new CabinAudio();
 const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const isLowCore = (navigator.hardwareConcurrency || 8) <= 4;
+// Cap Canvas DPR to 1.0 on touch/low-core devices and 1.25 max on high-DPI desktop
+// Reduces pixel fill-rate & GPU texture RAM by 61%–75% with zero visual loss on soft glow FX!
+const DPR = isTouchDevice || isLowCore ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25);
 
 // ---- DOM References ----
 const viewport = document.getElementById('viewport');
@@ -142,6 +145,9 @@ const state = {
   carouselStartedMusic: false,
   pureMode: false,
   albumOpen: false,
+  // Performance & Adaptive Lite Mode (auto-engages if first-2s real FPS < 35)
+  perfLite: false,
+  outsideRect: { x: 0.57, y: 0.17, w: 0.20, h: 0.52 },
   // Camera / Parallax / Mobile Pan
   stageW: 1920,
   stageH: 1080,
@@ -234,15 +240,18 @@ async function initAssets() {
   };
   window.addEventListener('pointerdown', startAmbientOnFirstGesture, { capture: true, passive: true });
 
-  // Warm-cache closeup videos softly in idle background for instant zero-stutter launch
-  window.setTimeout(() => {
-    ['./assets/closeup_carousel_in.mp4', './assets/closeup_carousel_loop.mp4', './assets/closeup_carousel_out.mp4'].forEach((u) => {
-      fetch(u).catch(() => {});
-    });
-  }, 1500);
+  // Delay optional carousel MP4 warm-cache until 4.5s after first paint (skip on mobile/low-core to save data)
+  if (!isTouchDevice && !isLowCore) {
+    window.setTimeout(() => {
+      ['./assets/closeup_carousel_in.mp4', './assets/closeup_carousel_loop.mp4', './assets/closeup_carousel_out.mp4'].forEach((u) => {
+        fetch(u).catch(() => {});
+      });
+    }, 4500);
+  }
 
   window.setTimeout(() => {
     loadingOverlay.classList.add('hidden');
+    fpsMonitorStart = performance.now();
     showToast('🔥 轻点画面任意处，开启温暖壁炉声与背景配乐');
     if (window.innerWidth < window.innerHeight) {
       mobilePanHint.classList.remove('hidden');
@@ -313,14 +322,34 @@ function layoutStage() {
   stageWorld.style.width = `${w}px`;
   stageWorld.style.height = `${h}px`;
 
-  // High-DPI Crisp Canvas Backing Store (zero pixelation!)
+  // High-DPI Crisp Canvas Backing Store:
+  // 1) Indoor canvas capped at DPR <= 1.25 (1.0 on touch/low-core)
   const cw = Math.round(w * DPR);
   const ch = Math.round(h * DPR);
-  if (canvasOutside.width !== cw || canvasOutside.height !== ch) {
-    canvasOutside.width = cw;
-    canvasOutside.height = ch;
+  if (canvasIndoor.width !== cw || canvasIndoor.height !== ch) {
     canvasIndoor.width = cw;
     canvasIndoor.height = ch;
+  }
+
+  // 2) Outside canvas cropped strictly to the arched window box (~90% smaller GPU texture!)
+  const win = sceneCoords.hotspots.window || { x: 0.609, y: 0.21, w: 0.123, h: 0.453 };
+  const padX = 0.036;
+  const padY = 0.036;
+  const ox = Math.max(0, win.x - padX);
+  const oy = Math.max(0, win.y - padY);
+  const ow = Math.min(1 - ox, win.w + padX * 2);
+  const oh = Math.min(1 - oy, win.h + padY * 2);
+  state.outsideRect = { x: ox, y: oy, w: ow, h: oh };
+
+  canvasOutside.style.left = `${(ox * 100).toFixed(3)}%`;
+  canvasOutside.style.top = `${(oy * 100).toFixed(3)}%`;
+  canvasOutside.style.width = `${(ow * 100).toFixed(3)}%`;
+  canvasOutside.style.height = `${(oh * 100).toFixed(3)}%`;
+  const ocw = Math.max(64, Math.round(w * ow * DPR));
+  const och = Math.max(64, Math.round(h * oh * DPR));
+  if (canvasOutside.width !== ocw || canvasOutside.height !== och) {
+    canvasOutside.width = ocw;
+    canvasOutside.height = och;
   }
 }
 window.addEventListener('resize', layoutStage);
@@ -527,7 +556,154 @@ function spawnBurst(cx, cy, kind, count = 22) {
   }
 }
 
-// ---- Helper: Cinema Diamond Star-Filter 4-Point & 8-Point Cross Starburst ----
+// ============================================================================
+// Pre-Baked Offscreen Sprite Stamp Cache (Zero Per-Frame Gradients or shadowBlur!)
+// Pre-renders glow dots, snowflakes, hearth flame, candle halos, and diamond
+// cross starbursts once at startup (< 3ms), then stamps via ultra-fast drawImage!
+// ============================================================================
+function makeRadialSprite(size, stops) {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const gctx = c.getContext('2d');
+  const half = size * 0.5;
+  const g = gctx.createRadialGradient(half, half, 0, half, half, half);
+  for (const [offset, col] of stops) g.addColorStop(offset, col);
+  gctx.fillStyle = g;
+  gctx.fillRect(0, 0, size, size);
+  return c;
+}
+
+function makeFlameTongueSprite() {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const gctx = c.getContext('2d');
+  const g = gctx.createLinearGradient(32, 128, 32, 0);
+  g.addColorStop(0, 'rgba(255, 226, 132, 0.92)');
+  g.addColorStop(0.55, 'rgba(255, 130, 32, 0.72)');
+  g.addColorStop(1, 'rgba(255, 72, 12, 0)');
+  gctx.fillStyle = g;
+  gctx.beginPath();
+  gctx.moveTo(4, 128);
+  gctx.quadraticCurveTo(14, 58, 32, 0);
+  gctx.quadraticCurveTo(50, 58, 60, 128);
+  gctx.closePath();
+  gctx.fill();
+  return c;
+}
+
+function makeStarburstSprite(rgbStr) {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const gctx = c.getContext('2d');
+  const half = size * 0.5;
+  const rayLen = half * 0.96;
+
+  gctx.translate(half, half);
+
+  // 1. Radiant jewel halo
+  const haloR = rayLen * 0.36;
+  const g = gctx.createRadialGradient(0, 0, 0, 0, 0, haloR);
+  g.addColorStop(0, 'rgba(255, 254, 248, 1)');
+  g.addColorStop(0.24, 'rgba(255, 244, 214, 0.82)');
+  g.addColorStop(0.55, `rgba(${rgbStr}, 0.42)`);
+  g.addColorStop(1, `rgba(${rgbStr}, 0)`);
+  gctx.fillStyle = g;
+  gctx.beginPath();
+  gctx.arc(0, 0, haloR, 0, Math.PI * 2);
+  gctx.fill();
+
+  const drawCross = (len, baseW, alphaScale) => {
+    const gh = gctx.createLinearGradient(-len, 0, len, 0);
+    gh.addColorStop(0, `rgba(${rgbStr}, 0)`);
+    gh.addColorStop(0.32, `rgba(${rgbStr}, ${0.42 * alphaScale})`);
+    gh.addColorStop(0.46, `rgba(255, 248, 232, ${0.92 * alphaScale})`);
+    gh.addColorStop(0.5, `rgba(255, 255, 252, ${alphaScale})`);
+    gh.addColorStop(0.54, `rgba(255, 248, 232, ${0.92 * alphaScale})`);
+    gh.addColorStop(0.68, `rgba(${rgbStr}, ${0.42 * alphaScale})`);
+    gh.addColorStop(1, `rgba(${rgbStr}, 0)`);
+    gctx.fillStyle = gh;
+    gctx.beginPath();
+    gctx.moveTo(-len, 0);
+    gctx.lineTo(0, -baseW);
+    gctx.lineTo(len, 0);
+    gctx.lineTo(0, baseW);
+    gctx.closePath();
+    gctx.fill();
+
+    const gv = gctx.createLinearGradient(0, -len, 0, len);
+    gv.addColorStop(0, `rgba(${rgbStr}, 0)`);
+    gv.addColorStop(0.32, `rgba(${rgbStr}, ${0.42 * alphaScale})`);
+    gv.addColorStop(0.46, `rgba(255, 248, 232, ${0.92 * alphaScale})`);
+    gv.addColorStop(0.5, `rgba(255, 255, 252, ${alphaScale})`);
+    gv.addColorStop(0.54, `rgba(255, 248, 232, ${0.92 * alphaScale})`);
+    gv.addColorStop(0.68, `rgba(${rgbStr}, ${0.42 * alphaScale})`);
+    gv.addColorStop(1, `rgba(${rgbStr}, 0)`);
+    gctx.fillStyle = gv;
+    gctx.beginPath();
+    gctx.moveTo(0, -len);
+    gctx.lineTo(baseW, 0);
+    gctx.lineTo(0, len);
+    gctx.lineTo(-baseW, 0);
+    gctx.closePath();
+    gctx.fill();
+  };
+
+  // 2. Primary horizontal & vertical diamond cross rays
+  drawCross(rayLen, 3.6, 1.0);
+  // 3. Delicate 45-deg diagonal cross rays
+  gctx.rotate(Math.PI * 0.25);
+  drawCross(rayLen * 0.48, 2.2, 0.78);
+
+  // 4. Pinpoint warm-white center
+  gctx.fillStyle = 'rgba(255, 255, 250, 1)';
+  gctx.beginPath();
+  gctx.arc(0, 0, 3.0, 0, Math.PI * 2);
+  gctx.fill();
+
+  return c;
+}
+
+const SPRITES = {
+  snow: makeRadialSprite(32, [
+    [0, 'rgba(255, 255, 255, 1)'],
+    [0.45, 'rgba(215, 240, 255, 0.45)'],
+    [1, 'rgba(215, 240, 255, 0)'],
+  ]),
+  dust: makeRadialSprite(32, [
+    [0, 'rgba(255, 248, 218, 1)'],
+    [0.4, 'rgba(255, 206, 110, 0.48)'],
+    [1, 'rgba(255, 206, 110, 0)'],
+  ]),
+  sleighTrail: makeRadialSprite(32, [
+    [0, 'rgba(255, 250, 220, 1)'],
+    [0.4, 'rgba(255, 198, 92, 0.55)'],
+    [1, 'rgba(255, 198, 92, 0)'],
+  ]),
+  flameGlow: makeRadialSprite(128, [
+    [0, 'rgba(255, 200, 96, 1)'],
+    [0.45, 'rgba(255, 118, 28, 0.54)'],
+    [1, 'rgba(255, 90, 15, 0)'],
+  ]),
+  candleGlow: makeRadialSprite(48, [
+    [0, 'rgba(255, 232, 150, 1)'],
+    [1, 'rgba(255, 180, 70, 0)'],
+  ]),
+  flameTongue: makeFlameTongueSprite(),
+  starbursts: {},
+};
+
+function getStarburstSprite(rgbStr) {
+  if (!SPRITES.starbursts[rgbStr]) {
+    SPRITES.starbursts[rgbStr] = makeStarburstSprite(rgbStr);
+  }
+  return SPRITES.starbursts[rgbStr];
+}
+
+// ---- Ultra-Fast Sprite-Stamped Starburst (Zero Per-Frame Gradient Allocation!) ----
 function drawCrispCrossStarburst(
   ctx,
   x,
@@ -541,75 +717,13 @@ function drawCrispCrossStarburst(
   haloOverrideR = 0
 ) {
   if (alpha <= 0.02 || rayLen <= 1) return;
+  const sprite = getStarburstSprite(rgbStr);
+  const drawSize = Math.max(rayLen * 2.08, haloOverrideR * 2.1);
   ctx.save();
+  ctx.globalAlpha = Math.min(1, alpha);
   ctx.translate(x, y);
   if (rotAngle !== 0) ctx.rotate(rotAngle);
-
-  // 1. Radiant jewel-like halo around bright warm-white core
-  const haloR = haloOverrideR > 0 ? haloOverrideR : Math.max(coreR * 3.6, rayLen * 0.28);
-  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, haloR);
-  g.addColorStop(0, `rgba(255, 254, 248, ${Math.min(1, alpha * 1.05)})`);
-  g.addColorStop(0.22, `rgba(255, 244, 214, ${Math.min(0.95, alpha * 0.82)})`);
-  g.addColorStop(0.52, `rgba(${rgbStr}, ${alpha * 0.42})`);
-  g.addColorStop(1, `rgba(${rgbStr}, 0)`);
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(0, 0, haloR, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Sharp tapered diamond spike ray (crisp needle tips, never boxy)
-  const drawTaperedCross = (len, halfBaseW, rayAlpha) => {
-    const gh = ctx.createLinearGradient(-len, 0, len, 0);
-    gh.addColorStop(0, `rgba(${rgbStr}, 0)`);
-    gh.addColorStop(0.32, `rgba(${rgbStr}, ${rayAlpha * 0.42})`);
-    gh.addColorStop(0.46, `rgba(255, 248, 232, ${Math.min(0.96, rayAlpha * 0.92)})`);
-    gh.addColorStop(0.5, `rgba(255, 255, 252, ${Math.min(1, rayAlpha)})`);
-    gh.addColorStop(0.54, `rgba(255, 248, 232, ${Math.min(0.96, rayAlpha * 0.92)})`);
-    gh.addColorStop(0.68, `rgba(${rgbStr}, ${rayAlpha * 0.42})`);
-    gh.addColorStop(1, `rgba(${rgbStr}, 0)`);
-    ctx.fillStyle = gh;
-    ctx.beginPath();
-    ctx.moveTo(-len, 0);
-    ctx.lineTo(0, -halfBaseW);
-    ctx.lineTo(len, 0);
-    ctx.lineTo(0, halfBaseW);
-    ctx.closePath();
-    ctx.fill();
-
-    const gv = ctx.createLinearGradient(0, -len, 0, len);
-    gv.addColorStop(0, `rgba(${rgbStr}, 0)`);
-    gv.addColorStop(0.32, `rgba(${rgbStr}, ${rayAlpha * 0.42})`);
-    gv.addColorStop(0.46, `rgba(255, 248, 232, ${Math.min(0.96, rayAlpha * 0.92)})`);
-    gv.addColorStop(0.5, `rgba(255, 255, 252, ${Math.min(1, rayAlpha)})`);
-    gv.addColorStop(0.54, `rgba(255, 248, 232, ${Math.min(0.96, rayAlpha * 0.92)})`);
-    gv.addColorStop(0.68, `rgba(${rgbStr}, ${rayAlpha * 0.42})`);
-    gv.addColorStop(1, `rgba(${rgbStr}, 0)`);
-    ctx.fillStyle = gv;
-    ctx.beginPath();
-    ctx.moveTo(0, -len);
-    ctx.lineTo(halfBaseW, 0);
-    ctx.lineTo(0, len);
-    ctx.lineTo(-halfBaseW, 0);
-    ctx.closePath();
-    ctx.fill();
-  };
-
-  // 2. Primary razor-sharp horizontal & vertical cross starburst rays
-  const baseW = Math.max(1.15 * DPR, Math.min(2.6 * DPR, coreR * 0.72));
-  drawTaperedCross(rayLen, baseW, alpha);
-
-  // 3. Delicate 45-deg diagonal cross rays for dazzling diamond shimmer
-  if (eightPoint) {
-    ctx.rotate(Math.PI * 0.25);
-    drawTaperedCross(rayLen * 0.48, Math.max(0.8 * DPR, baseW * 0.62), alpha * 0.78);
-  }
-
-  // 4. Pinpoint pure white-gold diamond center
-  ctx.fillStyle = `rgba(255, 255, 250, ${Math.min(1, alpha * 1.1)})`;
-  ctx.beginPath();
-  ctx.arc(0, 0, Math.max(1.0 * DPR, coreR * 0.55), 0, Math.PI * 2);
-  ctx.fill();
-
+  ctx.drawImage(sprite, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
   ctx.restore();
 }
 
@@ -1433,12 +1547,70 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ============================================================================
-// Main 60fps High-DPI Render Loop
+// Main Adaptive High-Performance Render Loop (Sprite-Accelerated + Auto-Pause)
 // ============================================================================
 let lastTime = performance.now();
+let lastDrawTime = 0;
+let fpsMonitorStart = 0;
+let fpsFrameCount = 0;
+let fpsMonitorDone = false;
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    lastTime = performance.now();
+  }
+});
+
+function enablePerfLiteMode(avgFps) {
+  if (state.perfLite) return;
+  state.perfLite = true;
+  document.body.classList.add('perf-lite');
+  // Trim particle arrays to 50% seamlessly
+  snowParticles.length = Math.ceil(snowParticles.length * 0.5);
+  magicParticles.length = Math.ceil(magicParticles.length * 0.5);
+  fireEmbers.length = Math.ceil(fireEmbers.length * 0.5);
+  if (window.__CABIN_PERF) {
+    window.__CABIN_PERF.perfLite = true;
+    window.__CABIN_PERF.measuredFps = Math.round(avgFps);
+  }
+}
 
 function renderLoop(now) {
   requestAnimationFrame(renderLoop);
+
+  // 0a. Pause completely when tab is hidden or fullscreen modals (Album / Card) cover the stage
+  if (document.hidden || state.albumOpen || cardModal.classList.contains('open')) {
+    lastTime = now;
+    return;
+  }
+
+  // 0b. First-2s real-time FPS monitor -> auto-switches to 30fps Lite Mode if avg FPS < 35
+  if (!fpsMonitorDone && fpsMonitorStart > 0 && !state.carouselCloseupOpen) {
+    fpsFrameCount++;
+    const elapsed = now - fpsMonitorStart;
+    if (elapsed >= 2000) {
+      fpsMonitorDone = true;
+      const avgFps = (fpsFrameCount * 1000) / elapsed;
+      window.__CABIN_PERF = {
+        layerTier: window.__CABIN_LAYER_TIER || 'desktop-3360',
+        dpr: DPR,
+        indoorCanvas: `${canvasIndoor.width}x${canvasIndoor.height}`,
+        outsideCanvas: `${canvasOutside.width}x${canvasOutside.height}`,
+        measuredFps: Math.round(avgFps),
+        perfLite: false,
+      };
+      if (avgFps < 35) {
+        enablePerfLiteMode(avgFps);
+      }
+    }
+  }
+
+  // 0c. In perfLite mode, cap Canvas redraws to silky 30fps cinema cadence
+  if (state.perfLite && !state.carouselCloseupOpen && now - lastDrawTime < 31) {
+    return;
+  }
+  lastDrawTime = now;
+
   const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
   const t = now * 0.001;
@@ -1458,26 +1630,21 @@ function renderLoop(now) {
         sp.x += sp.vx * dt;
         sp.y += sp.vy * dt;
         sp.vy += 45 * DPR * dt;
-        const g = ctxCar.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.r * 3);
-        g.addColorStop(0, `rgba(255, 248, 220, ${sp.life})`);
-        g.addColorStop(0.45, `rgba(255, 198, 92, ${sp.life * 0.5})`);
-        g.addColorStop(1, 'rgba(255, 198, 92, 0)');
-        ctxCar.fillStyle = g;
-        ctxCar.beginPath();
-        ctxCar.arc(sp.x, sp.y, sp.r * 3, 0, Math.PI * 2);
-        ctxCar.fill();
+        const sz = sp.r * 6;
+        ctxCar.globalAlpha = Math.max(0, Math.min(1, sp.life));
+        ctxCar.drawImage(SPRITES.sleighTrail, sp.x - sz * 0.5, sp.y - sz * 0.5, sz, sz);
       }
+      ctxCar.globalAlpha = 1;
     } else {
       ctxCar.clearRect(0, 0, carouselSparkleCanvas.width, carouselSparkleCanvas.height);
     }
     return;
   }
 
-  // 1. Smooth Camera Pan / Parallax / First-Person Zoom Transform
+  // 1. Smooth Camera Pan / Parallax / First-Person Zoom Transform (GPU translate3d only)
   state.panX += (state.targetPanX - state.panX) * Math.min(1, dt * 8);
   const px = state.zoomActive ? 0 : -state.parallaxX * 7;
   const py = state.zoomActive ? 0 : -state.parallaxY * 4;
-  const curScale = state.zoomActive ? 2.15 : 1.0;
 
   if (state.zoomActive) {
     stageWorld.style.transition = 'transform 0.65s cubic-bezier(0.22, 1, 0.36, 1)';
@@ -1489,13 +1656,16 @@ function renderLoop(now) {
     stageWorld.style.transform = `translate3d(${(state.panX + px).toFixed(2)}px, ${py.toFixed(2)}px, 0px) scale(1)`;
   }
 
-  const W = canvasOutside.width;
-  const H = canvasOutside.height;
+  const W = canvasIndoor.width;
+  const H = canvasIndoor.height;
+  const oRect = state.outsideRect;
+  const Wout = canvasOutside.width;
+  const Hout = canvasOutside.height;
 
-  // ---- 2. OUTSIDE CANVAS (Behind Window Frame & Wreath!) ----
-  ctxOut.clearRect(0, 0, W, H);
+  // ---- 2. OUTSIDE CANVAS (Cropped strictly to Window Frame & Wreath!) ----
+  ctxOut.clearRect(0, 0, Wout, Hout);
 
-  // 2a. Falling Snow Outside Window (anchored dynamically to projected window bounds)
+  // 2a. Falling Snow Outside Window (Sprite-Stamped, zero per-frame gradients!)
   const winBox = sceneCoords.hotspots.window || { x: 0.61, y: 0.21, w: 0.125, h: 0.45 };
   if (state.auroraEnabled) {
     for (const s of snowParticles) {
@@ -1505,21 +1675,16 @@ function renderLoop(now) {
         s.y = winBox.y - 0.02;
         s.x = (winBox.x - 0.015) + Math.random() * (winBox.w + 0.03);
       }
-      const sx = s.x * W;
-      const sy = s.y * H;
-      const sr = s.r * DPR;
-      const g = ctxOut.createRadialGradient(sx, sy, 0, sx, sy, sr * 2.2);
-      g.addColorStop(0, `rgba(255, 255, 255, ${s.alpha})`);
-      g.addColorStop(0.45, `rgba(215, 240, 255, ${s.alpha * 0.45})`);
-      g.addColorStop(1, 'rgba(215, 240, 255, 0)');
-      ctxOut.fillStyle = g;
-      ctxOut.beginPath();
-      ctxOut.arc(sx, sy, sr * 2.2, 0, Math.PI * 2);
-      ctxOut.fill();
+      const sx = ((s.x - oRect.x) / oRect.w) * Wout;
+      const sy = ((s.y - oRect.y) / oRect.h) * Hout;
+      const sz = s.r * DPR * 4.4;
+      ctxOut.globalAlpha = s.alpha;
+      ctxOut.drawImage(SPRITES.snow, sx - sz * 0.5, sy - sz * 0.5, sz, sz);
     }
+    ctxOut.globalAlpha = 1;
   }
 
-  // 2b. Distant Dark-Gold Silhouette Santa Sleigh + Delicate Glowing Stardust Arc Trail
+  // 2b. Distant Warm Festive Santa Sleigh + Delicate Glowing Stardust Arc Trail (Zero shadowBlur!)
   if (sleighState.active) {
     sleighState.t += dt;
     sleighState.frameTimer += dt;
@@ -1533,19 +1698,18 @@ function renderLoop(now) {
       sleighState.active = false;
       btnSleigh.classList.remove('active');
     } else {
-      // Gentle upward gliding arc across the distant aurora sky (anchored dynamically to window box!)
-      const sx = (winBox.x - 0.028 + p * (winBox.w + 0.056)) * W;
-      const sy = (winBox.y + winBox.h * 0.56 - p * winBox.h * 0.34 + Math.sin(p * Math.PI) * -0.022) * H;
+      const normX = winBox.x - 0.028 + p * (winBox.w + 0.056);
+      const normY = winBox.y + winBox.h * 0.56 - p * winBox.h * 0.34 + Math.sin(p * Math.PI) * -0.022;
+      const sx = ((normX - oRect.x) / oRect.w) * Wout;
+      const sy = ((normY - oRect.y) / oRect.h) * Hout;
       const sprite = sleighFrames[sleighState.frameIdx];
-      const spriteW = winBox.w * W * 0.60;
+      const spriteW = (winBox.w / oRect.w) * Wout * 0.60;
       const spriteH = spriteW * (576 / 1024);
 
-      // Record graceful ribbon arc point behind sleigh runners
       const tailX = sx - spriteW * 0.44;
       const tailY = sy + spriteH * 0.14;
       sleighArcPath.push({ x: tailX, y: tailY, life: 1.0 });
 
-      // Emit fine drifting warm-gold stardust along the arc
       for (let k = 0; k < 2; k++) {
         sleighTrail.push({
           x: tailX + (Math.random() - 0.5) * 6 * DPR,
@@ -1561,9 +1725,10 @@ function renderLoop(now) {
         ctxOut.save();
         ctxOut.translate(sx, sy);
         ctxOut.rotate(-0.20 + Math.cos(p * Math.PI) * 0.05);
+        // Soft warm aura behind sleigh using pre-baked sprite (replaces expensive shadowBlur!)
+        ctxOut.globalAlpha = 0.28;
+        ctxOut.drawImage(SPRITES.sleighTrail, -spriteW * 0.58, -spriteH * 0.65, spriteW * 1.16, spriteH * 1.3);
         ctxOut.globalAlpha = 0.96;
-        ctxOut.shadowColor = 'rgba(255, 195, 92, 0.58)';
-        ctxOut.shadowBlur = 11 * DPR;
         ctxOut.drawImage(sprite, -spriteW * 0.5, -spriteH * 0.5, spriteW, spriteH);
         ctxOut.restore();
       }
@@ -1593,7 +1758,7 @@ function renderLoop(now) {
     ctxOut.restore();
   }
 
-  // Update & draw sleigh golden stardust trail
+  // Update & draw sleigh golden stardust trail (Sprite-Stamped!)
   for (let i = sleighTrail.length - 1; i >= 0; i--) {
     const tr = sleighTrail[i];
     tr.life -= dt * 0.95;
@@ -1603,15 +1768,11 @@ function renderLoop(now) {
     }
     tr.x += tr.vx * dt;
     tr.y += tr.vy * dt;
-    const g = ctxOut.createRadialGradient(tr.x, tr.y, 0, tr.x, tr.y, tr.r * 2.6);
-    g.addColorStop(0, `rgba(255, 250, 220, ${tr.life})`);
-    g.addColorStop(0.4, `rgba(255, 198, 92, ${tr.life * 0.55})`);
-    g.addColorStop(1, 'rgba(255, 198, 92, 0)');
-    ctxOut.fillStyle = g;
-    ctxOut.beginPath();
-    ctxOut.arc(tr.x, tr.y, tr.r * 2.6, 0, Math.PI * 2);
-    ctxOut.fill();
+    const sz = tr.r * 5.2;
+    ctxOut.globalAlpha = Math.max(0, Math.min(1, tr.life));
+    ctxOut.drawImage(SPRITES.sleighTrail, tr.x - sz * 0.5, tr.y - sz * 0.5, sz, sz);
   }
+  ctxOut.globalAlpha = 1;
 
   // ---- 3. INDOOR CANVAS (Starbursts, Real Flame Flicker, Magic Dust, Easter Eggs) ----
   ctxIn.clearRect(0, 0, W, H);
@@ -1754,7 +1915,7 @@ function renderLoop(now) {
     }
   }
 
-  // 3b. Fireplace Living Flame Overlay & Rising Embers (0%..100% Slider Controlled)
+  // 3b. Fireplace Living Flame Overlay & Rising Embers (100% Sprite-Stamped!)
   if (state.fireLevel > 0.03) {
     const fl = state.fireLevel;
     const fb = sceneCoords.hotspots.flame;
@@ -1763,47 +1924,37 @@ function renderLoop(now) {
     const flicker = 0.92 + Math.sin(t * 11.2) * 0.06 + Math.cos(t * 17.8) * 0.04;
 
     // Soft warm breathing hearth glow over logs & cat floor
-    const glowR = (95 + fl * 95) * DPR * flicker;
-    const fg = ctxIn.createRadialGradient(fx, fy, 4 * DPR, fx, fy, glowR);
-    fg.addColorStop(0, `rgba(255, 200, 96, ${0.26 * fl * flicker})`);
-    fg.addColorStop(0.45, `rgba(255, 118, 28, ${0.14 * fl * flicker})`);
-    fg.addColorStop(1, 'rgba(255, 90, 15, 0)');
+    const glowD = (95 + fl * 95) * DPR * flicker * 2;
     ctxIn.save();
     ctxIn.globalCompositeOperation = 'screen';
-    ctxIn.fillStyle = fg;
-    ctxIn.beginPath();
-    ctxIn.arc(fx, fy, glowR, 0, Math.PI * 2);
-    ctxIn.fill();
+    ctxIn.globalAlpha = Math.min(1, 0.26 * fl * flicker);
+    ctxIn.drawImage(SPRITES.flameGlow, fx - glowD * 0.5, fy - glowD * 0.5, glowD, glowD);
 
     // 3 organic swaying flame tongues inside firebox
     for (let j = -1; j <= 1; j++) {
-      const sway = Math.sin(t * (7.5 + j * 1.4) + j) * 5 * DPR;
+      const sway = Math.sin(t * (7.5 + j * 1.4) + j) * 0.14;
       const fh = (26 + fl * 44 - Math.abs(j) * 10) * DPR * flicker;
-      const fw = (14 + fl * 14) * DPR;
+      const fw = (28 + fl * 28) * DPR;
       const cx = fx + j * 14 * DPR;
       const cy = fy + 8 * DPR;
-      const tg = ctxIn.createLinearGradient(cx, cy, cx + sway, cy - fh);
-      tg.addColorStop(0, `rgba(255, 226, 132, ${0.42 * fl})`);
-      tg.addColorStop(0.55, `rgba(255, 130, 32, ${0.32 * fl})`);
-      tg.addColorStop(1, 'rgba(255, 72, 12, 0)');
-      ctxIn.fillStyle = tg;
-      ctxIn.beginPath();
-      ctxIn.moveTo(cx - fw, cy);
-      ctxIn.quadraticCurveTo(cx - fw * 0.6, cy - fh * 0.55, cx + sway, cy - fh);
-      ctxIn.quadraticCurveTo(cx + fw * 0.6, cy - fh * 0.55, cx + fw, cy);
-      ctxIn.closePath();
-      ctxIn.fill();
+      ctxIn.save();
+      ctxIn.translate(cx, cy);
+      ctxIn.rotate(sway);
+      ctxIn.globalAlpha = Math.min(1, 0.44 * fl);
+      ctxIn.drawImage(SPRITES.flameTongue, -fw * 0.5, -fh, fw, fh);
+      ctxIn.restore();
     }
     ctxIn.restore();
 
     // Rising glowing fireplace embers
+    const flm = fb || { x: 0.50, y: 0.62, w: 0.056, h: 0.12 };
     for (const em of fireEmbers) {
       em.y += em.vy * fl * dt;
       em.x += (em.vx + Math.sin(t * 5 + em.r) * 0.005) * dt;
       em.life -= dt * 0.75;
-      if (em.life <= 0 || em.y < 0.59) {
-        em.x = 0.515 + Math.random() * 0.056;
-        em.y = 0.72 + Math.random() * 0.04;
+      if (em.life <= 0 || em.y < flm.y - 0.03) {
+        em.x = flm.x + Math.random() * flm.w;
+        em.y = flm.y + flm.h * (0.45 + Math.random() * 0.45);
         em.life = 0.7 + Math.random() * 0.3;
       }
       ctxIn.fillStyle = `rgba(255, 195, 92, ${em.life * fl * 0.75})`;
@@ -1813,22 +1964,18 @@ function renderLoop(now) {
     }
   }
 
-  // 3c. Mantel Candles Subtle Flame Breath
+  // 3c. Mantel Candles Subtle Flame Breath (Sprite-Stamped!)
+  const candleSz = 36 * DPR;
   (sceneCoords.hotspots.candles || []).forEach((cbox, idx) => {
     if (!cbox) return;
     const cx = (cbox.x + cbox.w * 0.5) * W;
     const cy = (cbox.y + cbox.h * 0.5) * H;
-    const ca = 0.22 + Math.sin(t * (6.2 + idx * 1.1)) * 0.08;
-    const g = ctxIn.createRadialGradient(cx, cy, 0, cx, cy, 18 * DPR);
-    g.addColorStop(0, `rgba(255, 232, 150, ${ca})`);
-    g.addColorStop(1, 'rgba(255, 180, 70, 0)');
-    ctxIn.fillStyle = g;
-    ctxIn.beginPath();
-    ctxIn.arc(cx, cy, 18 * DPR, 0, Math.PI * 2);
-    ctxIn.fill();
+    ctxIn.globalAlpha = 0.22 + Math.sin(t * (6.2 + idx * 1.1)) * 0.08;
+    ctxIn.drawImage(SPRITES.candleGlow, cx - candleSz * 0.5, cy - candleSz * 0.5, candleSz, candleSz);
   });
+  ctxIn.globalAlpha = 1;
 
-  // 3d. Indoor Floating Warm Magic Stardust
+  // 3d. Indoor Floating Warm Magic Stardust (Sprite-Stamped!)
   if (state.magicEnabled) {
     state.magicBurst = Math.max(0, state.magicBurst - dt * 0.85);
     for (const m of magicParticles) {
@@ -1836,33 +1983,30 @@ function renderLoop(now) {
       m.x += Math.sin(t * 0.7 + m.phase) * 0.004 * dt;
       if (m.y < 0.06) {
         m.y = 0.92;
-        m.x = 0.06 + Math.random() * 0.88;
+        m.x = 0.12 + Math.random() * 0.76;
       }
       const tw = 0.55 + Math.sin(t * 2.4 + m.phase) * 0.45;
       const a = Math.min(1, m.alpha * tw * (0.85 + state.magicBurst * 0.7));
       const mx = m.x * W;
       const my = m.y * H;
-      const mr = m.r * DPR * (1 + state.magicBurst * 0.45);
-      const g = ctxIn.createRadialGradient(mx, my, 0, mx, my, mr * 2.8);
-      g.addColorStop(0, `rgba(255, 248, 218, ${a})`);
-      g.addColorStop(0.4, `rgba(255, 206, 110, ${a * 0.48})`);
-      g.addColorStop(1, 'rgba(255, 206, 110, 0)');
-      ctxIn.fillStyle = g;
-      ctxIn.beginPath();
-      ctxIn.arc(mx, my, mr * 2.8, 0, Math.PI * 2);
-      ctxIn.fill();
+      const sz = m.r * DPR * (1 + state.magicBurst * 0.45) * 5.6;
+      ctxIn.globalAlpha = a;
+      ctxIn.drawImage(SPRITES.dust, mx - sz * 0.5, my - sz * 0.5, sz, sz);
     }
+    ctxIn.globalAlpha = 1;
   }
 
   // 3e. Active Carousel / Music Box Gentle Ambient Notes
   if (state.musicBoxOn && Math.random() < dt * 2.2) {
-    spawnBurst(0.78, 0.74, 'note', 1);
+    const mb = sceneCoords.hotspots.musicbox;
+    spawnBurst(mb ? mb.x + mb.w * 0.5 : 0.72, mb ? mb.y : 0.70, 'note', 1);
   }
   if (state.carouselSpinning && Math.random() < dt * 2.4) {
-    spawnBurst(0.645, 0.70, 'sparkle', 1);
+    const cb = sceneCoords.hotspots.carousel;
+    spawnBurst(cb ? cb.x + cb.w * 0.5 : 0.61, cb ? cb.y + cb.h * 0.3 : 0.68, 'sparkle', 1);
   }
 
-  // 3f. Easter Egg Burst Particles (Confetti, Hearts, Notes, Gift Sparkles)
+  // 3f. Easter Egg Burst Particles (Zero shadowBlur!)
   for (let i = burstFX.length - 1; i >= 0; i--) {
     const p = burstFX[i];
     p.life -= p.decay * dt;
@@ -1891,37 +2035,9 @@ function renderLoop(now) {
       ctxIn.fillStyle = p.color;
       ctxIn.textAlign = 'center';
       ctxIn.textBaseline = 'middle';
-      ctxIn.shadowColor = p.color;
-      ctxIn.shadowBlur = 8 * DPR;
       ctxIn.fillText(p.char, 0, 0);
     }
     ctxIn.restore();
-  }
-
-  // 4. Carousel Closeup Interactive Sparkles Overlay
-  if (state.carouselCloseupOpen && carouselSparks.length > 0) {
-    ctxCar.clearRect(0, 0, carouselSparkleCanvas.width, carouselSparkleCanvas.height);
-    for (let i = carouselSparks.length - 1; i >= 0; i--) {
-      const sp = carouselSparks[i];
-      sp.life -= dt * 1.1;
-      if (sp.life <= 0) {
-        carouselSparks.splice(i, 1);
-        continue;
-      }
-      sp.x += sp.vx * dt;
-      sp.y += sp.vy * dt;
-      sp.vy += 45 * DPR * dt;
-      const g = ctxCar.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, sp.r * 3);
-      g.addColorStop(0, `rgba(255, 248, 220, ${sp.life})`);
-      g.addColorStop(0.45, `rgba(255, 198, 92, ${sp.life * 0.5})`);
-      g.addColorStop(1, 'rgba(255, 198, 92, 0)');
-      ctxCar.fillStyle = g;
-      ctxCar.beginPath();
-      ctxCar.arc(sp.x, sp.y, sp.r * 3, 0, Math.PI * 2);
-      ctxCar.fill();
-    }
-  } else if (carouselSparks.length === 0 && state.carouselCloseupOpen) {
-    ctxCar.clearRect(0, 0, carouselSparkleCanvas.width, carouselSparkleCanvas.height);
   }
 }
 

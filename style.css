@@ -1319,3 +1319,20 @@ body {
     right: auto;
   }
 }
+
+/* ==========================================================================
+   Auto Performance-Lite Mode (Activated seamlessly if real FPS < 35fps)
+   Replaces expensive live backdrop-filter blur over animated canvas with
+   rich translucent dark-gold frosted surfaces for butter-smooth framing.
+   ========================================================================== */
+body.perf-lite .hud-capsule,
+body.perf-lite .top-pill,
+body.perf-lite #toast,
+body.perf-lite #wake-hud-btn,
+body.perf-lite .carousel-back-btn,
+body.perf-lite .carousel-tip,
+body.perf-lite .fp-album-topbar {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: linear-gradient(180deg, rgba(30, 21, 13, 0.90) 0%, rgba(16, 11, 8, 0.94) 100%) !important;
+}

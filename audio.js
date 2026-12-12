@@ -39,16 +39,17 @@ export class CabinAudio {
     this.musicSource = null;
     this.musicGain = null;
 
-    // Background Music (Differences / prod.lhb) via streaming HTMLAudio for instant start
+    // Background Music (Differences / prod.lhb) — preload='none' so it never blocks first paint
     this.bgmAudio = new Audio('./assets/audio/bgm_differences.mp3');
     this.bgmAudio.loop = true;
-    this.bgmAudio.preload = 'auto';
+    this.bgmAudio.preload = 'none';
     this.bgmAudio.volume = 0.0;
     this.bgmPlaying = false;
     this.bgmFadeTimer = null;
 
     this._bindUnlock();
-    this._prefetchAll();
+    // Stagger SFX prefetch slightly after first paint so 21:9 layers load at 100% bandwidth
+    window.setTimeout(() => this._prefetchAll(), 1200);
   }
 
   _bindUnlock() {

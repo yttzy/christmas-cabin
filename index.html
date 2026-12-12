@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>圣诞小屋</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='bg' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%2310261c'/%3E%3Cstop offset='100%25' stop-color='%2307120d'/%3E%3C/linearGradient%3E%3ClinearGradient id='gold' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff1c2'/%3E%3Cstop offset='55%25' stop-color='%23f2be63'/%3E%3Cstop offset='100%25' stop-color='%23c4852e'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23bg)' stroke='%23e5b96a' stroke-opacity='0.55' stroke-width='2.2'/%3E%3Cpath d='M32 7l2.1 5.2L39.6 14l-5.5 1.8L32 21l-2.1-5.2L24.4 14l5.5-1.8z' fill='%23fff3c4'/%3E%3Cpath d='M32 18L20 33h6.5L16 46h9.5L13 55h38L38.5 46H48L37.5 33H44z' fill='url(%23gold)'/%3E%3Crect x='29' y='54' width='6' height='5' rx='1.5' fill='%238c5220'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./style.css?v=7" />
+  <link rel="stylesheet" href="./style.css?v=8" />
 </head>
 <body>
   <!-- ======================================================================
@@ -23,29 +23,43 @@
   <main id="viewport" aria-label="圣诞小屋 2K 电影级互动场景">
     <div id="stage-camera">
       <div id="stage-world">
-        <!-- Layer 1: Window Sky Backdrop -->
-        <img id="layer-sky" class="stage-img" src="./assets/layers/window_sky.webp?v=11" alt="" draggable="false" />
+        <!-- Layer 1: Window Sky Backdrop (Adaptive Desktop 3360px / Mobile 1920px) -->
+        <img id="layer-sky" class="stage-img" alt="" draggable="false" />
         <div id="aurora-shimmer"></div>
 
-        <!-- Layer 2: Outside Effects Canvas (Behind Window Frame & Wreath) -->
+        <!-- Layer 2: Outside Effects Canvas (Cropped tightly to Window Frame!) -->
         <canvas id="canvas-outside" class="stage-canvas"></canvas>
 
         <!-- Layer 3: Base Room Plate (Tree-Off Default State 0) -->
-        <img id="layer-tree-off" class="stage-img" src="./assets/layers/cabin_tree_off.webp?v=11" alt="圣诞小屋" draggable="false" />
+        <img id="layer-tree-off" class="stage-img" alt="圣诞小屋" draggable="false" />
 
         <!-- Layer 4: Lit Tree Overlay (Revealed bottom-up via smooth CSS mask-image) -->
-        <img id="layer-fg" class="stage-img tree-lit-layer" src="./assets/layers/cabin_foreground.webp?v=11" alt="" draggable="false" />
+        <img id="layer-fg" class="stage-img tree-lit-layer" alt="" draggable="false" />
 
         <!-- Layer 4b: Real Cycles Fire-Off Blend Layer -->
-        <img id="layer-fire-off" class="stage-img variant-layer" src="./assets/layers/cabin_fire_off.webp?v=11" alt="" draggable="false" />
+        <img id="layer-fire-off" class="stage-img variant-layer" alt="" draggable="false" />
 
-        <!-- Layer 5: Indoor High-DPI Effects Canvas (Starbursts, Flame, Magic Dust, Confetti) -->
+        <!-- Layer 5: Indoor High-DPI Effects Canvas (Sprite-Accelerated) -->
         <canvas id="canvas-indoor" class="stage-canvas"></canvas>
 
         <!-- Layer 6: Precision Click/Touch Hotspots -->
         <div id="hotspots-layer"></div>
       </div>
     </div>
+    <script>
+      (function () {
+        var useLiteLayers =
+          Math.min(window.screen.width || 1920, window.screen.height || 1080) <= 540 ||
+          (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+        var base = useLiteLayers ? './assets/layers/mobile/' : './assets/layers/';
+        var ver = useLiteLayers ? '?v=12' : '?v=11';
+        window.__CABIN_LAYER_TIER = useLiteLayers ? 'mobile-1920' : 'desktop-3360';
+        document.getElementById('layer-sky').src = base + 'window_sky.webp' + ver;
+        document.getElementById('layer-tree-off').src = base + 'cabin_tree_off.webp' + ver;
+        document.getElementById('layer-fg').src = base + 'cabin_foreground.webp' + ver;
+        document.getElementById('layer-fire-off').src = base + 'cabin_fire_off.webp' + ver;
+      })();
+    </script>
 
     <!-- Subtle Cinema Vignette -->
     <div id="cinema-vignette"></div>
@@ -240,6 +254,6 @@
     </div>
   </div>
 
-  <script type="module" src="./app.js?v=19"></script>
+  <script type="module" src="./app.js?v=20"></script>
 </body>
 </html>
